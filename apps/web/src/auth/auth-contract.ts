@@ -1,13 +1,18 @@
+export type UserRole = "USER" | "ADMIN";
+
 export interface AuthUser {
   sub: string;
   email: string;
   name: string | null;
+  role: UserRole;
 }
 
 export interface TokenResponse {
   access_token: string;
+  refresh_token: string;
   token_type: "Bearer";
   expires_in: number;
+  refresh_expires_in: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -19,18 +24,26 @@ export function parseToken(value: unknown): TokenResponse {
     !isRecord(value) ||
     typeof value.access_token !== "string" ||
     value.access_token.length === 0 ||
+    typeof value.refresh_token !== "string" ||
+    value.refresh_token.length === 0 ||
     value.token_type !== "Bearer" ||
     typeof value.expires_in !== "number" ||
     !Number.isSafeInteger(value.expires_in) ||
     value.expires_in < 60 ||
-    value.expires_in > 3600
+    value.expires_in > 3600 ||
+    typeof value.refresh_expires_in !== "number" ||
+    !Number.isSafeInteger(value.refresh_expires_in) ||
+    value.refresh_expires_in < 3600 ||
+    value.refresh_expires_in > 31_536_000
   ) {
     throw new Error("La API devolvió una respuesta de acceso incompatible.");
   }
   return {
     access_token: value.access_token,
+    refresh_token: value.refresh_token,
     token_type: "Bearer",
     expires_in: value.expires_in,
+    refresh_expires_in: value.refresh_expires_in,
   };
 }
 
@@ -43,11 +56,17 @@ export function parseMe(value: unknown): AuthUser {
     !uuidV4.test(value.sub) ||
     typeof value.email !== "string" ||
     value.email.length === 0 ||
-    !(value.name === null || typeof value.name === "string")
+    !(value.name === null || typeof value.name === "string") ||
+    (value.role !== "USER" && value.role !== "ADMIN")
   ) {
     throw new Error("La API devolvió una identidad incompatible.");
   }
-  return { sub: value.sub, email: value.email, name: value.name };
+  return {
+    sub: value.sub,
+    email: value.email,
+    name: value.name,
+    role: value.role,
+  };
 }
 
 export function validatePassword(password: string, signup: boolean): void {

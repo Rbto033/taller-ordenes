@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -18,6 +19,9 @@ import { WorkOrdersService } from './work-orders.service.js';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto.js';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto.js';
 import { ListWorkOrdersQueryDto } from './dto/list-work-orders-query.dto.js';
+import { Role } from '../generated/prisma/client.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { RolesGuard } from '../auth/roles.guard.js';
 
 @ApiTags('work-orders')
 @ApiBearerAuth('access-token')
@@ -43,7 +47,16 @@ export class WorkOrdersController {
   ) {
     return this.workOrdersService.findAll(user.sub, query);
   }
-
+@Get('admin/all')
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
+  @Header('Cache-Control', 'no-store')
+  @ApiResponse({ status: 200, description: 'Listado administrativo paginado.' })
+  @ApiResponse({ status: 403, description: 'Se requiere el rol ADMIN.' })
+  findAllAsAdmin(@Query() query: ListWorkOrdersQueryDto) {
+    return this.workOrdersService.findAllAdmin(query);
+  }
+  
   @Get(':id')
   @ApiResponse({ status: 200, description: 'Orden encontrada.' })
   @ApiResponse({

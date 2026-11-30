@@ -18,11 +18,18 @@ import {
 
 export default function App({
   session,
+  refreshing = false,
+  sessionNotice = "",
+  onRefresh,
   onLogout,
 }: {
   session: Session;
+  refreshing?: boolean;
+  sessionNotice?: string;
+  onRefresh?: () => void;
   onLogout: () => void;
 }) {
+
   const client = useQueryClient();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -88,11 +95,28 @@ export default function App({
       <header>
         <p className="eyebrow">Taller mecánico</p>
         <h1>Órdenes de trabajo</h1>
-        <p>Sesión de {session.user.name || session.user.email}</p>
+        <p>
+          Sesión de {session.user.name || session.user.email} (
+          {session.user.role})
+        </p>
         <p className="muted">{session.user.email}</p>
-        <button type="button" onClick={onLogout}>
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing || busy}
+          >
+            {refreshing ? "Renovando sesión..." : "Renovar sesión"}
+          </button>
+        )}
+        <button type="button" onClick={onLogout} disabled={refreshing}>
           Cerrar sesión
         </button>
+        {sessionNotice && (
+          <p role="status" className="notice">
+            {sessionNotice}
+          </p>
+        )}
       </header>
 
       <section aria-labelledby="create-heading">

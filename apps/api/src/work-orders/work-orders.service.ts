@@ -31,6 +31,14 @@ export class WorkOrdersService {
     });
   }
 
+  findAllAdmin(query: ListWorkOrdersQueryDto) {
+    return this.prisma.workOrder.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: query.skip,
+      take: query.take,
+    });
+  }
+
   async findOne(ownerId: string, id: string) {
     const order = await this.prisma.workOrder.findFirst({
       where: { id, ownerId },

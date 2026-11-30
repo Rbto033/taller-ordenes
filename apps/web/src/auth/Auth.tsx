@@ -36,7 +36,7 @@ export default function Auth({ notice }: { notice: string }) {
       });
       const user = parseMe(identity.data);
       setPassword("");
-      openSession(token.access_token, user, token.expires_in);
+      openSession(token, user);
     } catch (cause) {
       const message = apiErrorMessage(cause, signup);
       setError(

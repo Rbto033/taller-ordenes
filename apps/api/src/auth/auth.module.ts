@@ -1,3 +1,4 @@
+import { SessionTokensService } from "./session-tokens.service.js";
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -32,7 +33,7 @@ import { JwtAuthGuard } from './jwt-auth.guard.js';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard],
+  providers: [AuthService, SessionTokensService, JwtStrategy, JwtAuthGuard],
   exports: [JwtAuthGuard, PassportModule],
 })
 export class AuthModule {}
