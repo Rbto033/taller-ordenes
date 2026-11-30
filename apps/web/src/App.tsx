@@ -1,299 +1,369 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./api.ts";
 import { apiErrorMessage } from "./api-error.ts";
+import { parseMe } from "./auth/auth-contract.ts";
 import { getSession } from "./auth/session-store.ts";
 import type { Session } from "./auth/session-store.ts";
+import WorkOrderForm from "./work-orders/WorkOrderForm.tsx";
 import {
   createWorkOrder,
+  deleteWorkOrder,
   listWorkOrders,
+  updateWorkOrder,
 } from "./work-orders/work-orders.api.ts";
 import {
-  createWorkOrderInput,
-  MAX_DESCRIPTION,
+  buildWorkOrderPatch,
+  buildWorkOrderWrite,
+  formatDueDate,
   PAGE_SIZE,
   PRIORITY_LABEL,
   STATUS_LABEL,
+  workOrderFormFields,
+} from "./work-orders/work-order-contract.ts";
+import type {
+  WorkOrder,
+  WorkOrderFormFields,
+  WorkOrderWrite,
 } from "./work-orders/work-order-contract.ts";
 
-export default function App({
-  session,
-  refreshing = false,
-  sessionNotice = "",
-  onRefresh,
-  onLogout,
-}: {
-  session: Session;
-  refreshing?: boolean;
-  sessionNotice?: string;
-  onRefresh?: () => void;
-  onLogout: () => void;
-}) {
+type Operation =
+  | { kind: "create"; input: WorkOrderWrite }
+  | { kind: "update"; id: string; input: Partial<WorkOrderWrite> }
+  | { kind: "delete"; id: string };
 
+async function applyOperation(operation: Operation) {
+  switch (operation.kind) {
+    case "create":
+      await createWorkOrder(operation.input);
+      break;
+    case "update":
+      await updateWorkOrder(operation.id, operation.input);
+      break;
+    case "delete":
+      await deleteWorkOrder(operation.id);
+      break;
+  }
+}
+
+const writeMessages = {
+  create: "Orden creada.",
+  update: "Orden actualizada.",
+  delete: "Orden eliminada.",
+};
+
+export default function App({ session }: { session: Session }) {
   const client = useQueryClient();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [plate, setPlate] = useState("");
-  const [cost, setCost] = useState("");
-  const [skip, setSkip] = useState(0);
-  const [feedback, setFeedback] = useState("");
+  const owner = session.user.sub;
+  const scope = ["work-orders", owner, session.id] as const;
+
+  const [selectedView, setSelectedView] = useState<"mine" | "admin">("mine");
+  const [offsets, setOffsets] = useState({ mine: 0, admin: 0 });
+  const [editing, setEditing] = useState<WorkOrder | null>(null);
+  const [fields, setFields] = useState<WorkOrderFormFields>(() =>
+    workOrderFormFields(),
+  );
   const [inputError, setInputError] = useState("");
+  const [notice, setNotice] = useState("");
+  const writing = useRef(false);
 
-  const scope = ["work-orders", session.user.sub, session.id] as const;
+  const titleInput = () => document.getElementById("wo-title")?.focus();
 
-  const ordersQuery = useQuery({
-    queryKey: [...scope, { skip, take: PAGE_SIZE }],
-    queryFn: ({ signal }) => listWorkOrders(skip, PAGE_SIZE, signal),
+  const identity = useQuery({
+    queryKey: ["me", owner, session.id],
+    async queryFn({ signal }) {
+      const { data } = await api.get<unknown>("/auth/me", { signal });
+      const user = parseMe(data);
+      if (user.sub !== owner) {
+        throw new Error("La API devolvió una identidad de otra cuenta.");
+      }
+      return user;
+    },
+    initialData: session.user,
+    initialDataUpdatedAt: 0,
+    staleTime: 0,
   });
 
-  const createMutation = useMutation({
-    mutationFn: createWorkOrder,
-    onSuccess: async () => {
+  const admin = identity.isSuccess && identity.data.role === "ADMIN";
+  const view = admin && selectedView === "admin" ? "admin" : "mine";
+  const skip = offsets[view];
+
+  const orders = useQuery({
+    queryKey: [...scope, view, { skip, take: PAGE_SIZE }],
+    queryFn: ({ signal }) => listWorkOrders(view, skip, PAGE_SIZE, signal),
+    staleTime: view === "admin" ? 0 : 30_000,
+  });
+
+  function resetForm() {
+    setEditing(null);
+    setFields(workOrderFormFields());
+    setInputError("");
+  }
+
+  const mutation = useMutation({
+    mutationFn: applyOperation,
+    onSuccess: async (_, operation) => {
       if (getSession()?.id !== session.id) return;
-      setTitle("");
-      setDescription("");
-      setPlate("");
-      setCost("");
-      setInputError("");
-      setFeedback(
-        "Orden creada. Si el listado no se actualiza, reintenta solo la lectura.",
-      );
-      setSkip(0);
+      if (operation.kind !== "delete" || operation.id === editing?.id) {
+        resetForm();
+      }
+      if (operation.kind === "create") {
+        setOffsets((pages) => ({ ...pages, mine: 0 }));
+      }
+      setNotice(writeMessages[operation.kind]);
       await client.invalidateQueries({ queryKey: scope });
     },
   });
 
-  const orders = ordersQuery.data;
-  const busy = createMutation.isPending;
-  const canSubmit =
-    !busy &&
-    title.trim().length > 0 &&
-    title.trim().length <= 200 &&
-    plate.trim().length > 0;
-
-  function clearMessages() {
+  function clearFeedback() {
     setInputError("");
-    setFeedback("");
-    createMutation.reset();
+    setNotice("");
+    mutation.reset();
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    clearMessages();
+  async function write(operation: Operation) {
+    if (writing.current) return;
+    writing.current = true;
+    clearFeedback();
     try {
-      createMutation.mutate(
-        createWorkOrderInput(title, plate, cost, description),
-      );
-    } catch (error) {
-      setInputError(apiErrorMessage(error));
+      await mutation.mutateAsync(operation);
+    } catch {
+      // El estado isError de la mutación informa el error en la pantalla.
+    } finally {
+      writing.current = false;
     }
   }
 
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (view !== "mine" || writing.current) return;
+    try {
+      if (!editing) {
+        void write({ kind: "create", input: buildWorkOrderWrite(fields) });
+        return;
+      }
+      const input = buildWorkOrderPatch(fields, editing);
+      if (Object.keys(input).length === 0) {
+        clearFeedback();
+        setInputError("Cambia al menos un campo para guardar la edición.");
+        return;
+      }
+      void write({ kind: "update", id: editing.id, input });
+    } catch (cause) {
+      clearFeedback();
+      setInputError(apiErrorMessage(cause));
+    }
+  }
+
+  function edit(order: WorkOrder) {
+    clearFeedback();
+    setEditing(order);
+    setFields(workOrderFormFields(order));
+    titleInput();
+  }
+
+  async function refreshView() {
+    if (view === "mine") {
+      await Promise.all([identity.refetch(), orders.refetch()]);
+      return;
+    }
+    const updated = await identity.refetch();
+    if (updated.isSuccess && updated.data.role === "ADMIN") {
+      await orders.refetch();
+    }
+  }
+
+  const busy = mutation.isPending;
+  const visibleOrders =
+    view === "admin" &&
+    (orders.isError || orders.isFetching || identity.isFetching)
+      ? undefined
+      : orders.data;
+
   return (
-    <main>
-      <header>
-        <p className="eyebrow">Taller mecánico</p>
-        <h1>Órdenes de trabajo</h1>
-        <p>
-          Sesión de {session.user.name || session.user.email} (
-          {session.user.role})
-        </p>
-        <p className="muted">{session.user.email}</p>
-        {onRefresh && (
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing || busy}
-          >
-            {refreshing ? "Renovando sesión..." : "Renovar sesión"}
-          </button>
-        )}
-        <button type="button" onClick={onLogout} disabled={refreshing}>
-          Cerrar sesión
-        </button>
-        {sessionNotice && (
-          <p role="status" className="notice">
-            {sessionNotice}
+    <>
+      <section className="panel toolbar" aria-label="Cuenta">
+        <div className="account">
+          <p>
+            {identity.data.email}{" "}
+            <strong className="role">
+              {identity.isSuccess
+                ? identity.data.role
+                : "Rol pendiente de verificación"}
+            </strong>
           </p>
-        )}
-      </header>
-
-      <section aria-labelledby="create-heading">
-        <h2 id="create-heading">Nueva orden</h2>
-        <form onSubmit={handleSubmit}>
-          <label htmlFor="wo-title">Título</label>
-          <input
-            id="wo-title"
-            name="title"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              clearMessages();
-            }}
-            maxLength={200}
-            required
-            disabled={busy}
-          />
-
-          <label htmlFor="wo-description">Descripción (opcional)</label>
-          <textarea
-            id="wo-description"
-            name="description"
-            value={description}
-            onChange={(e) => {
-              setDescription(e.target.value);
-              clearMessages();
-            }}
-            maxLength={MAX_DESCRIPTION}
-            rows={3}
-            disabled={busy}
-          />
-
-          <label htmlFor="wo-plate">Patente</label>
-          <input
-            id="wo-plate"
-            name="vehiclePlate"
-            value={plate}
-            onChange={(e) => {
-              setPlate(e.target.value);
-              clearMessages();
-            }}
-            maxLength={6}
-            required
-            disabled={busy}
-            aria-describedby="plate-help"
-          />
-          <p id="plate-help" className="muted">
-            Formato ABCD12 o AB1234. Se convierte a mayúsculas.
-          </p>
-
-          <label htmlFor="wo-cost">Costo estimado (CLP, opcional)</label>
-          <input
-            id="wo-cost"
-            name="estimatedCost"
-            inputMode="numeric"
-            value={cost}
-            onChange={(e) => {
-              setCost(e.target.value);
-              clearMessages();
-            }}
-            disabled={busy}
-          />
-
-          <button type="submit" disabled={!canSubmit}>
-            {busy ? "Creando y sincronizando..." : "Crear orden"}
-          </button>
-        </form>
-
-        {inputError && (
-          <p role="alert" className="error">
-            {inputError}
-          </p>
-        )}
-        {createMutation.isError && (
-          <p role="alert" className="error">
-            {apiErrorMessage(createMutation.error, true)}
-          </p>
-        )}
-        {feedback && (
-          <p role="status" className="success">
-            {feedback}
-          </p>
-        )}
-      </section>
-
-      <section aria-labelledby="list-heading">
-        <div className="section-heading">
-          <h2 id="list-heading">Mis órdenes</h2>
-          <button
-            type="button"
-            onClick={() => void ordersQuery.refetch()}
-            disabled={ordersQuery.isFetching || busy}
-          >
-            Actualizar listado
-          </button>
-        </div>
-
-        {ordersQuery.isPending && <p role="status">Cargando órdenes...</p>}
-        {ordersQuery.isFetching && !ordersQuery.isPending && (
-          <p role="status">Actualizando listado...</p>
-        )}
-
-        {ordersQuery.isError && (
-          <div role="alert" className="error">
-            <p>{apiErrorMessage(ordersQuery.error)}</p>
-            <p>
-              {orders
-                ? "Se muestran datos de una lectura anterior; podrían estar desactualizados."
-                : "No se pudo consultar esta página. El error no significa que no existan órdenes."}
-            </p>
-          </div>
-        )}
-
-        {!ordersQuery.isError &&
-          !ordersQuery.isPending &&
-          orders?.length === 0 && (
-            <p>
-              {skip === 0
-                ? "No hay órdenes. Crea la primera."
-                : "No hay órdenes en esta página. Vuelve a la anterior."}
+          {identity.isError && (
+            <p role="alert" className="error">
+              {apiErrorMessage(identity.error)}
             </p>
           )}
+        </div>
+        <button
+          type="button"
+          onClick={() => void refreshView()}
+          disabled={busy || identity.isFetching || orders.isFetching}
+        >
+          Actualizar
+        </button>
+      </section>
 
-        {orders && orders.length > 0 && (
-          <ul className="task-list" aria-label="Listado de órdenes de trabajo">
-            {orders.map((order) => (
-              <li key={order.id}>
-                <strong>{order.title}</strong>
-                <p>
-                  Patente: {order.vehiclePlate} | Estado:{" "}
-                  {STATUS_LABEL[order.status]} | Prioridad:{" "}
-                  {PRIORITY_LABEL[order.priority]}
-                </p>
-                <p>
-                  Costo estimado: ${order.estimatedCost.toLocaleString("es-CL")}
-                </p>
-                {order.description !== null && <p>{order.description}</p>}
-                <p className="muted">
-                  Fecha límite:{" "}
-                  {order.dueDate === null
-                    ? "Sin fecha"
-                    : new Date(order.dueDate).toLocaleString("es-CL")}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        <nav className="pagination" aria-label="Paginación de órdenes">
+      {admin && (
+        <nav className="actions" aria-label="Vistas de órdenes">
           <button
             type="button"
-            onClick={() =>
-              setSkip((current) => Math.max(0, current - PAGE_SIZE))
-            }
-            disabled={skip === 0 || ordersQuery.isFetching || busy}
+            aria-pressed={view === "mine"}
+            disabled={busy}
+            onClick={() => setSelectedView("mine")}
           >
-            Anterior
+            Mis órdenes
           </button>
-          <span>Página {skip / PAGE_SIZE + 1}</span>
           <button
             type="button"
-            onClick={() => setSkip((current) => current + PAGE_SIZE)}
-            disabled={
-              ordersQuery.isFetching ||
-              ordersQuery.isError ||
-              orders?.length !== PAGE_SIZE ||
-              busy
-            }
+            aria-pressed={view === "admin"}
+            disabled={busy}
+            onClick={() => setSelectedView("admin")}
           >
-            Siguiente
+            Todas las órdenes
           </button>
         </nav>
-        <p className="muted">
-          Hasta 20 órdenes por página. La API no devuelve un total.
+      )}
+
+      {inputError && (
+        <p role="alert" className="error">
+          {inputError}
         </p>
-      </section>
-    </main>
+      )}
+      {mutation.isError && (
+        <p role="alert" className="error">
+          {apiErrorMessage(mutation.error, true)}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+
+      <div className={view === "mine" ? "taskboard-grid" : "admin-grid"}>
+        {view === "mine" && (
+          <WorkOrderForm
+            fields={fields}
+            editing={editing !== null}
+            busy={busy}
+            onChange={setFields}
+            onSubmit={submit}
+            onCancel={() => {
+              resetForm();
+              clearFeedback();
+              titleInput();
+            }}
+          />
+        )}
+
+        <section className="panel" aria-labelledby="work-order-list-heading">
+          <h2 id="work-order-list-heading">
+            {view === "mine" ? "Mis órdenes" : "Todas las órdenes"}
+          </h2>
+          {view === "admin" && (
+            <p className="muted">Vista administrativa de solo lectura.</p>
+          )}
+          {orders.isFetching && (
+            <p role="status">
+              {orders.isPending
+                ? "Cargando órdenes..."
+                : "Actualizando órdenes..."}
+            </p>
+          )}
+          {orders.isError && (
+            <p role="alert" className="error">
+              {apiErrorMessage(orders.error)} Usa Actualizar para volver a
+              consultar.
+              {visibleOrders && " Se muestra la última lectura correcta."}
+            </p>
+          )}
+          {!orders.isError && visibleOrders?.length === 0 && (
+            <p>
+              {skip > 0
+                ? "Esta página está vacía. Vuelve a la anterior."
+                : "Todavía no hay órdenes."}
+            </p>
+          )}
+          {visibleOrders && visibleOrders.length > 0 && (
+            <ul className="task-list">
+              {visibleOrders.map((order) => (
+                <li className="task-item" key={order.id}>
+                  <h3>{order.title}</h3>
+                  {order.description && (
+                    <p className="description">{order.description}</p>
+                  )}
+                  <p className="muted">
+                    Patente: {order.vehiclePlate} · Costo: $
+                    {order.estimatedCost.toLocaleString("es-CL")} ·{" "}
+                    {PRIORITY_LABEL[order.priority]} ·{" "}
+                    {STATUS_LABEL[order.status]} ·{" "}
+                    {formatDueDate(order.dueDate)}
+                  </p>
+                  {view === "admin" && (
+                    <p className="muted">Propietario: {order.ownerId}</p>
+                  )}
+                  {view === "mine" && order.ownerId === owner && (
+                    <div className="actions">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Editar ${order.title}`}
+                        onClick={() => edit(order)}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={busy}
+                        aria-label={`Eliminar ${order.title}`}
+                        onClick={() => {
+                          if (window.confirm(`¿Eliminar «${order.title}»?`)) {
+                            void write({ kind: "delete", id: order.id });
+                          }
+                        }}
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <nav className="actions pagination" aria-label="Páginas de órdenes">
+            <button
+              type="button"
+              disabled={skip === 0 || orders.isFetching || busy}
+              onClick={() =>
+                setOffsets({
+                  ...offsets,
+                  [view]: Math.max(0, skip - PAGE_SIZE),
+                })
+              }
+            >
+              Anterior
+            </button>
+            <span>Página {skip / PAGE_SIZE + 1}</span>
+            <button
+              type="button"
+              disabled={
+                orders.isFetching ||
+                orders.isError ||
+                visibleOrders?.length !== PAGE_SIZE ||
+                busy
+              }
+              onClick={() =>
+                setOffsets({ ...offsets, [view]: skip + PAGE_SIZE })
+              }
+            >
+              Siguiente
+            </button>
+          </nav>
+        </section>
+      </div>
+    </>
   );
 }

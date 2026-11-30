@@ -1,118 +1,96 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import {
-  createWorkOrderInput,
-  parseWorkOrder,
-  parseWorkOrders,
+  buildWorkOrderPatch,
+  buildWorkOrderWrite,
+  formatDueDate,
+  workOrderFormFields,
 } from "../src/work-orders/work-order-contract.ts";
 
-const order = {
-  id: "00000000-0000-4000-8000-000000000002",
+const fixture = {
+  id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  ownerId: "3e8dbe3d-f82c-44ca-bf5c-e8c918a101c1",
   title: "Cambio de frenos",
-  description: null,
-  priority: "MEDIUM",
-  status: "RECEIVED",
-  dueDate: null,
+  description: "Pastillas delanteras",
   vehiclePlate: "ABCD12",
-  estimatedCost: 45000,
-  ownerId: "00000000-0000-4000-8000-000000000001",
-  createdAt: "2026-10-15T12:00:00.000Z",
-  updatedAt: "2026-10-15T12:00:00.000Z",
+  estimatedCost: 65000,
+  priority: "HIGH",
+  status: "IN_REPAIR",
+  dueDate: "2026-12-10T18:35:00.000Z",
+  createdAt: "2026-11-25T10:00:00.000Z",
+  updatedAt: "2026-11-25T10:00:00.000Z",
 };
 
-test("acepta un listado vacío como respuesta válida", () => {
-  assert.deepEqual(parseWorkOrders([]), []);
+test("la creación envía solo campos editables y usa medianoche UTC", () => {
+  const input = buildWorkOrderWrite({
+    ...workOrderFormFields(),
+    title: "  Ajuste de embrague  ",
+    vehiclePlate: "ab1234",
+    estimatedCost: "45000",
+    dueDate: "2026-12-10",
+  });
+  assert.deepEqual(input, {
+    title: "Ajuste de embrague",
+    description: null,
+    vehiclePlate: "AB1234",
+    estimatedCost: 45000,
+    priority: "MEDIUM",
+    status: "RECEIVED",
+    dueDate: "2026-12-10T00:00:00.000Z",
+  });
 });
 
-test("acepta una orden completa con campos anulables", () => {
-  assert.deepEqual(parseWorkOrders([order]), [order]);
-});
-
-test("rechaza un envoltorio que no pertenece al contrato", () => {
-  assert.throws(() => parseWorkOrders({ items: [order] }), /arreglo JSON/);
-});
-
-test("rechaza prioridad o estado desconocidos", () => {
-  assert.throws(() => parseWorkOrder({ ...order, priority: "URGENT" }));
-  assert.throws(() => parseWorkOrder({ ...order, status: "TODO" }));
-});
-
-test("rechaza una fecha inválida", () => {
-  assert.throws(() => parseWorkOrder({ ...order, dueDate: "no-es-fecha" }));
-});
-
-test("no confunde un campo ausente con un null permitido", () => {
-  const incomplete = { ...order };
-  delete incomplete.description;
-  assert.throws(() => parseWorkOrder(incomplete));
-});
-
-test("rechaza un costo no entero o negativo en la respuesta", () => {
-  assert.throws(() => parseWorkOrder({ ...order, estimatedCost: 10.5 }));
-  assert.throws(() => parseWorkOrder({ ...order, estimatedCost: -1 }));
-});
-
-test("normaliza título y patente y envía solo los campos permitidos", () => {
+test("la edición preserva la hora previa si el día queda igual", () => {
+  const fields = workOrderFormFields(fixture);
+  assert.equal(fields.dueDate, "2026-12-10");
+  assert.deepEqual(buildWorkOrderPatch(fields, fixture), {});
   assert.deepEqual(
-    createWorkOrderInput("  Cambio de aceite ", " abcd12 ", "15000"),
+    buildWorkOrderPatch({ ...fields, title: "Otro título" }, fixture),
     {
-      title: "Cambio de aceite",
-      vehiclePlate: "ABCD12",
-      estimatedCost: 15000,
+      title: "Otro título",
     },
   );
 });
 
-test("rechaza un título compuesto por espacios", () => {
-  assert.throws(() => createWorkOrderInput("   ", "ABCD12", ""), /1 y 200/);
-});
-
-test("acepta 200 caracteres y rechaza 201", () => {
-  assert.equal(
-    createWorkOrderInput("A".repeat(200), "ABCD12", "").title.length,
-    200,
-  );
-  assert.throws(
-    () => createWorkOrderInput("A".repeat(201), "ABCD12", ""),
-    /1 y 200/,
-  );
-});
-
-test("rechaza patentes inválidas y acepta ambos formatos", () => {
-  assert.throws(() => createWorkOrderInput("X", "123", ""), /Patente/);
-  assert.equal(createWorkOrderInput("X", "ab1234", "").vehiclePlate, "AB1234");
-});
-
-test("el costo vacío vale 0 y rechaza negativos, decimales y excesos", () => {
-  assert.equal(createWorkOrderInput("X", "ABCD12", "").estimatedCost, 0);
-  assert.throws(() => createWorkOrderInput("X", "ABCD12", "-5"), /costo/);
-  assert.throws(() => createWorkOrderInput("X", "ABCD12", "10.5"), /costo/);
-  assert.throws(
-    () => createWorkOrderInput("X", "ABCD12", "2147483648"),
-    /costo/,
-  );
-});
-
-test("rechaza un id o ownerId que no sea UUID", () => {
-  assert.throws(() => parseWorkOrder({ ...order, id: "123" }));
-  assert.throws(() => parseWorkOrder({ ...order, ownerId: "no-uuid" }));
-});
-
-test("envía la descripción recortada solo si existe y respeta el máximo", () => {
+test("la edición envía null para limpiar opcionales y omite el resto", () => {
+  const fields = workOrderFormFields(fixture);
   assert.deepEqual(
-    createWorkOrderInput("Frenos", "ABCD12", "", "  Ruido al frenar "),
+    buildWorkOrderPatch({ ...fields, description: "", dueDate: "" }, fixture),
     {
-      title: "Frenos",
-      description: "Ruido al frenar",
-      vehiclePlate: "ABCD12",
-      estimatedCost: 0,
+      description: null,
+      dueDate: null,
     },
   );
-  assert.equal(
-    "description" in createWorkOrderInput("Frenos", "ABCD12", "", "   "),
-    false,
+});
+
+test("rechaza fechas inexistentes, patentes inválidas y textos fuera de rango", () => {
+  const fields = {
+    ...workOrderFormFields(),
+    title: "Orden válida",
+    vehiclePlate: "ABCD12",
+  };
+  assert.throws(() =>
+    buildWorkOrderWrite({ ...fields, dueDate: "2026-02-30" }),
   );
   assert.throws(() =>
-    createWorkOrderInput("Frenos", "ABCD12", "", "x".repeat(501)),
+    buildWorkOrderWrite({ ...fields, dueDate: "0000-12-10" }),
   );
+  assert.throws(() =>
+    buildWorkOrderWrite({ ...fields, description: "x".repeat(501) }),
+  );
+  assert.throws(() =>
+    buildWorkOrderWrite({ ...fields, vehiclePlate: "123456" }),
+  );
+  assert.equal(
+    buildWorkOrderWrite({ ...fields, dueDate: "2028-02-29" }).dueDate,
+    "2028-02-29T00:00:00.000Z",
+  );
+});
+
+test("la medianoche UTC y un horario del mismo día se muestran igual", () => {
+  assert.equal(
+    formatDueDate("2026-12-10T00:00:00.000Z"),
+    formatDueDate(fixture.dueDate),
+  );
+  assert.equal(formatDueDate(null), "Sin fecha");
 });

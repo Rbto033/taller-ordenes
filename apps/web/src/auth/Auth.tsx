@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { authApi } from "../api.ts";
 import { apiErrorMessage } from "../api-error.ts";
-import { parseMe, parseToken, validatePassword } from "./auth-contract.ts";
+import { parseMe, parseTokenPair, validatePassword } from "./auth-contract.ts";
 import { openSession } from "./session-lifecycle.ts";
 
 export default function Auth({ notice }: { notice: string }) {
@@ -23,20 +23,23 @@ export default function Auth({ notice }: { notice: string }) {
       setPending(true);
       const credentials = { email: email.trim().toLowerCase(), password };
       const body = signup
-        ? { ...credentials, ...(name.trim() ? { name: name.trim() } : {}) }
+        ? { ...credentials, name: name.trim() || null }
         : credentials;
       const response = await authApi.post<unknown>(
         signup ? "/auth/signup" : "/auth/login",
         body,
       );
       accountCreated = signup;
-      const token = parseToken(response.data);
+      const token = parseTokenPair(response.data);
       const identity = await authApi.get<unknown>("/auth/me", {
         headers: { Authorization: `Bearer ${token.access_token}` },
       });
       const user = parseMe(identity.data);
       setPassword("");
-      openSession(token, user);
+      openSession(token.access_token, user, token.expires_in, {
+        token: token.refresh_token,
+        expiresIn: token.refresh_expires_in,
+      });
     } catch (cause) {
       const message = apiErrorMessage(cause, signup);
       setError(
@@ -50,18 +53,15 @@ export default function Auth({ notice }: { notice: string }) {
   }
 
   return (
-    <main>
-      <header>
+    <main className="auth-layout">
+      <section className="panel auth-panel" aria-labelledby="auth-heading">
         <p className="eyebrow">Taller mecánico</p>
         <h1>Órdenes de trabajo</h1>
-        <p>Inicia sesión para consultar tus órdenes.</p>
-      </header>
-      {notice && (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      )}
-      <section aria-labelledby="auth-heading">
+        {notice && (
+          <p role="status" className="notice">
+            {notice}
+          </p>
+        )}
         <h2 id="auth-heading">{signup ? "Crear cuenta" : "Iniciar sesión"}</h2>
         <form onSubmit={(event) => void handleSubmit(event)}>
           <label htmlFor="email">Correo</label>
@@ -128,7 +128,8 @@ export default function Auth({ notice }: { notice: string }) {
           {signup ? "Ya tengo cuenta" : "Necesito crear una cuenta"}
         </button>
         <p className="muted">
-          La sesión termina al recargar o cerrar esta pestaña.
+          Si recargas o cierras esta pestaña, tendrás que volver a iniciar
+          sesión.
         </p>
       </section>
     </main>

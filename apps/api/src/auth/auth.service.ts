@@ -1,10 +1,10 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
-import { PrismaService } from "../prisma/prisma.service.js";
-import { UsersService } from "../users/users.service.js";
-import { PasswordService } from "../users/password.service.js";
-import type { SignupDto } from "./dto/signup.dto.js";
-import type { LoginDto } from "./dto/login.dto.js";
-import { SessionTokensService } from "./session-tokens.service.js";
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { UsersService } from '../users/users.service.js';
+import { PasswordService } from '../users/password.service.js';
+import type { SignupDto } from './dto/signup.dto.js';
+import type { LoginDto } from './dto/login.dto.js';
+import { SessionTokensService } from './session-tokens.service.js';
 
 @Injectable()
 export class AuthService {
@@ -24,9 +24,12 @@ export class AuthService {
 
   async login(dto: LoginDto) {
     const user = await this.users.findForLogin(dto.email);
-    const matches = await this.passwords.verify(dto.password, user?.passwordHash);
+    const matches = await this.passwords.verify(
+      dto.password,
+      user?.passwordHash,
+    );
     if (!user || !matches) {
-      throw new UnauthorizedException("Credenciales inválidas.");
+      throw new UnauthorizedException('Credenciales inválidas.');
     }
     return this.sessions.start(user);
   }

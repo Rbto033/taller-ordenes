@@ -47,7 +47,7 @@ export class WorkOrdersController {
   ) {
     return this.workOrdersService.findAll(user.sub, query);
   }
-@Get('admin/all')
+  @Get('admin/all')
   @UseGuards(RolesGuard)
   @Roles(Role.ADMIN)
   @Header('Cache-Control', 'no-store')
@@ -56,7 +56,7 @@ export class WorkOrdersController {
   findAllAsAdmin(@Query() query: ListWorkOrdersQueryDto) {
     return this.workOrdersService.findAllAdmin(query);
   }
-  
+
   @Get(':id')
   @ApiResponse({ status: 200, description: 'Orden encontrada.' })
   @ApiResponse({

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
@@ -11,7 +12,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { WorkOrderStatus } from '../../generated/prisma/client.js';
+import { Priority, WorkOrderStatus } from '../../generated/prisma/client.js';
 
 // Patente chilena: ABCD12 (formato actual) o AB1234 (formato antiguo).
 export const PLATE_PATTERN = /^([A-Z]{4}\d{2}|[A-Z]{2}\d{4})$/;
@@ -54,10 +55,30 @@ export class CreateWorkOrderDto {
   estimatedCost!: number;
 
   @ApiPropertyOptional({
+    enum: Priority,
+    default: Priority.MEDIUM,
+  })
+  @IsOptional()
+  @IsEnum(Priority)
+  priority?: Priority;
+
+  @ApiPropertyOptional({
     enum: WorkOrderStatus,
     default: WorkOrderStatus.RECEIVED,
   })
   @IsOptional()
   @IsEnum(WorkOrderStatus)
   status?: WorkOrderStatus;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-12-10T00:00:00.000Z',
+  })
+  @IsOptional()
+  @IsDateString(
+    { strict: true },
+    { message: 'La fecha límite debe ser una fecha ISO 8601 válida' },
+  )
+  dueDate?: string | null;
 }

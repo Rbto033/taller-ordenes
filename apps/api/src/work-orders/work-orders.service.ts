@@ -16,7 +16,9 @@ export class WorkOrdersService {
         description: dto.description,
         vehiclePlate: dto.vehiclePlate,
         estimatedCost: dto.estimatedCost,
+        priority: dto.priority,
         status: dto.status,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
         ownerId,
       },
     });
@@ -49,9 +51,15 @@ export class WorkOrdersService {
 
   async update(ownerId: string, id: string, dto: UpdateWorkOrderDto) {
     try {
+      const { dueDate, ...rest } = dto;
       return await this.prisma.workOrder.update({
         where: { id, ownerId },
-        data: dto,
+        data: {
+          ...rest,
+          ...(dueDate !== undefined
+            ? { dueDate: dueDate === null ? null : new Date(dueDate) }
+            : {}),
+        },
       });
     } catch (error) {
       if (

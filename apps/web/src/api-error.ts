@@ -28,6 +28,12 @@ export function apiErrorMessage(error: unknown, writing = false): string {
       if (status === 401) {
         return serverMessage(error.response.data) ?? "Acceso no autorizado.";
       }
+      if (status === 403) {
+        return (
+          serverMessage(error.response.data) ??
+          "Tu cuenta no tiene permisos para realizar esta acción."
+        ); //se agrego este error 403
+      }
       if (status === 404) {
         return "Recurso no encontrado o no disponible para tu cuenta.";
       }

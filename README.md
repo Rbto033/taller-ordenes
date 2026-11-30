@@ -51,15 +51,15 @@ Genera el secreto JWT y pégalo como valor de `JWT_SECRET` en `apps/api/.env`:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-| Archivo            | Variable          | Descripción                                                             |
-| ------------------ | ----------------- | ----------------------------------------------------------------------- |
-| `infra/.env`       | `POSTGRES_*`      | Usuario, contraseña, base y puerto (5433) del contenedor.               |
-| `apps/api/.env`    | `DATABASE_URL`    | Debe coincidir con los valores de `infra/.env`.                         |
-| `apps/api/.env`    | `PORT`            | Puerto de la API (3000).                                                |
-| `apps/api/.env`    | `WEB_ORIGIN`      | Origen permitido por CORS (`http://localhost:5173`).                    |
-| `apps/api/.env`    | `JWT_SECRET`      | Secreto de al menos 32 bytes. Sin valor predeterminado; la API no inicia sin él. |
-| `apps/api/.env`    | `JWT_EXPIRES_IN`  | Vigencia del token en segundos, entre 60 y 3600 (900 = 15 min).         |
-| `apps/web/.env`    | `VITE_API_URL`    | Origen público de la API. Es visible en el navegador: nunca pongas secretos aquí. |
+| Archivo         | Variable         | Descripción                                                                       |
+| --------------- | ---------------- | --------------------------------------------------------------------------------- |
+| `infra/.env`    | `POSTGRES_*`     | Usuario, contraseña, base y puerto (5433) del contenedor.                         |
+| `apps/api/.env` | `DATABASE_URL`   | Debe coincidir con los valores de `infra/.env`.                                   |
+| `apps/api/.env` | `PORT`           | Puerto de la API (3000).                                                          |
+| `apps/api/.env` | `WEB_ORIGIN`     | Origen permitido por CORS (`http://localhost:5173`).                              |
+| `apps/api/.env` | `JWT_SECRET`     | Secreto de al menos 32 bytes. Sin valor predeterminado; la API no inicia sin él.  |
+| `apps/api/.env` | `JWT_EXPIRES_IN` | Vigencia del token en segundos, entre 60 y 3600 (900 = 15 min).                   |
+| `apps/web/.env` | `VITE_API_URL`   | Origen público de la API. Es visible en el navegador: nunca pongas secretos aquí. |
 
 Si cambias un `.env`, reinicia el proceso correspondiente (NestJS o Vite).
 
@@ -84,10 +84,10 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-| Qué                   | Dirección                        |
-| --------------------- | -------------------------------- |
-| Interfaz web          | http://localhost:5173            |
-| API                   | http://localhost:3000            |
+| Qué                     | Dirección                      |
+| ----------------------- | ------------------------------ |
+| Interfaz web            | http://localhost:5173          |
+| API                     | http://localhost:3000          |
 | Swagger (documentación) | http://localhost:3000/api/docs |
 
 ## Uso de la interfaz
@@ -107,16 +107,16 @@ Documentación interactiva en `/api/docs`. Para probar rutas protegidas en Swagg
 ejecuta `POST /auth/signup` o `POST /auth/login`, pulsa **Authorize** y pega el
 `access_token` (sin la palabra `Bearer`).
 
-| Método | Ruta               | Protegida | Descripción                              |
-| ------ | ------------------ | --------- | ---------------------------------------- |
-| POST   | `/auth/signup`     | No        | Crea una cuenta y emite un token (201).  |
-| POST   | `/auth/login`      | No        | Emite un token (200) o responde 401.     |
-| GET    | `/auth/me`         | Sí        | Identidad pública de la cuenta activa.   |
-| POST   | `/work-orders`     | Sí        | Crea una orden de la cuenta activa.      |
-| GET    | `/work-orders`     | Sí        | Lista sus órdenes (`skip`, `take` ≤ 100).|
-| GET    | `/work-orders/:id` | Sí        | Consulta una orden propia.               |
-| PATCH  | `/work-orders/:id` | Sí        | Modifica una orden propia.               |
-| DELETE | `/work-orders/:id` | Sí        | Elimina una orden propia.                |
+| Método | Ruta               | Protegida | Descripción                               |
+| ------ | ------------------ | --------- | ----------------------------------------- |
+| POST   | `/auth/signup`     | No        | Crea una cuenta y emite un token (201).   |
+| POST   | `/auth/login`      | No        | Emite un token (200) o responde 401.      |
+| GET    | `/auth/me`         | Sí        | Identidad pública de la cuenta activa.    |
+| POST   | `/work-orders`     | Sí        | Crea una orden de la cuenta activa.       |
+| GET    | `/work-orders`     | Sí        | Lista sus órdenes (`skip`, `take` ≤ 100). |
+| GET    | `/work-orders/:id` | Sí        | Consulta una orden propia.                |
+| PATCH  | `/work-orders/:id` | Sí        | Modifica una orden propia.                |
+| DELETE | `/work-orders/:id` | Sí        | Elimina una orden propia.                 |
 
 Registro y login limitan a 10 solicitudes por minuto por ruta e IP; la siguiente
 devuelve 429.
@@ -193,17 +193,17 @@ Límite de intentos (diez 401 y un 429, en una ventana limpia de un minuto):
 Reemplaza `<commit>` por el hash evaluado (`git rev-parse HEAD`).
 Oculta tokens, contraseñas y secretos en capturas; no adjuntes los `.env`.
 
-| Criterio                             | Dónde se comprueba                                                      |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| C1 Integración de React con la API   | `apps/web/src/api.ts`, `work-order-contract.ts`; pestaña Network        |
-| C2 Listado y paginación              | `apps/web/src/App.tsx`; 25 órdenes: 20 en la primera página             |
-| C3 Creación y sincronización         | `apps/web/src/App.tsx`; POST 201, consulta SQL de la orden               |
-| C4 Registro y contraseñas            | `apps/api/src/auth`, `users`; `checks/auth-smoke.mjs`                   |
-| C5 JWT e identidad                   | `auth-settings.ts`, `jwt.strategy.ts`; `checks/auth-settings.check.mjs`  |
-| C6 Autorización por propietario      | `work-orders.service.ts`; smoke: A y B, 404 en acceso ajeno              |
-| C7 Sesión y caché entre cuentas      | `apps/web/src/auth/*`; recorrido A → B → A en el navegador               |
-| C8 Validación y límites              | DTOs, Swagger `/api/docs`, 429 en el intento 11                          |
-| C9 Pruebas y calidad                 | Salidas de los comandos de la sección anterior, commit `<commit>`        |
+| Criterio                           | Dónde se comprueba                                                      |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| C1 Integración de React con la API | `apps/web/src/api.ts`, `work-order-contract.ts`; pestaña Network        |
+| C2 Listado y paginación            | `apps/web/src/App.tsx`; 25 órdenes: 20 en la primera página             |
+| C3 Creación y sincronización       | `apps/web/src/App.tsx`; POST 201, consulta SQL de la orden              |
+| C4 Registro y contraseñas          | `apps/api/src/auth`, `users`; `checks/auth-smoke.mjs`                   |
+| C5 JWT e identidad                 | `auth-settings.ts`, `jwt.strategy.ts`; `checks/auth-settings.check.mjs` |
+| C6 Autorización por propietario    | `work-orders.service.ts`; smoke: A y B, 404 en acceso ajeno             |
+| C7 Sesión y caché entre cuentas    | `apps/web/src/auth/*`; recorrido A → B → A en el navegador              |
+| C8 Validación y límites            | DTOs, Swagger `/api/docs`, 429 en el intento 11                         |
+| C9 Pruebas y calidad               | Salidas de los comandos de la sección anterior, commit `<commit>`       |
 
 ## Equipo
 

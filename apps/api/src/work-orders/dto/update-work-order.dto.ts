@@ -2,6 +2,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsDateString,
   IsEnum,
   IsInt,
   IsOptional,
@@ -13,14 +14,12 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { WorkOrderStatus } from '../../generated/prisma/enums.js';
+import { Priority, WorkOrderStatus } from '../../generated/prisma/enums.js';
 import { PLATE_PATTERN } from './create-work-order.dto.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
-// Los campos son opcionales, pero si vienen no pueden ser null.
-// (PartialType usaría IsOptional, que dejaría pasar title: null.)
 export class UpdateWorkOrderDto {
   @ApiPropertyOptional({ minLength: 1, maxLength: 200 })
   @Transform(trim)
@@ -57,6 +56,16 @@ export class UpdateWorkOrderDto {
   estimatedCost?: number;
 
   @ApiPropertyOptional({
+    enum: Priority,
+    enumName: 'Priority',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(Priority, {
+    message: 'La prioridad debe ser LOW, MEDIUM o HIGH',
+  })
+  priority?: Priority;
+
+  @ApiPropertyOptional({
     enum: WorkOrderStatus,
     enumName: 'WorkOrderStatus',
   })
@@ -65,4 +74,16 @@ export class UpdateWorkOrderDto {
     message: 'El estado debe ser RECEIVED, IN_REPAIR, READY o DELIVERED',
   })
   status?: WorkOrderStatus;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '2026-12-10T00:00:00.000Z',
+  })
+  @IsOptional()
+  @IsDateString(
+    { strict: true },
+    { message: 'La fecha límite debe ser una fecha ISO 8601 válida' },
+  )
+  dueDate?: string | null;
 }

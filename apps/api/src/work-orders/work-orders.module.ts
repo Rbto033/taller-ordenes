@@ -3,7 +3,7 @@ import { Module } from '@nestjs/common';
 import { WorkOrdersController } from './work-orders.controller.js';
 import { WorkOrdersRepository } from './work-orders.repository.js';
 import { WorkOrdersService } from './work-orders.service.js';
-import { RolesGuard } from "../auth/roles.guard.js";
+import { RolesGuard } from '../auth/roles.guard.js';
 
 @Module({
   controllers: [WorkOrdersController],

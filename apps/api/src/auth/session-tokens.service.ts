@@ -1,24 +1,24 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { Inject, Injectable, UnauthorizedException } from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
-import { Prisma } from "../generated/prisma/client.js";
-import type { Role } from "../generated/prisma/client.js";
-import { PrismaService } from "../prisma/prisma.service.js";
-import { AUTH_SETTINGS } from "./auth-settings.js";
-import type { AuthSettings } from "./auth-settings.js";
-import { refreshClaims } from "./auth-user.js";
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '../generated/prisma/client.js';
+import type { Role } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AUTH_SETTINGS } from './auth-settings.js';
+import type { AuthSettings } from './auth-settings.js';
+import { refreshClaims } from './auth-user.js';
 
 type RefreshClaims = NonNullable<ReturnType<typeof refreshClaims>>;
 type Account = { id: string; email: string; role: Role };
 type Tx = Prisma.TransactionClient;
 
 function digest(token: string): Buffer {
-  return createHash("sha256").update(token, "utf8").digest();
+  return createHash('sha256').update(token, 'utf8').digest();
 }
 
 function hashMatches(stored: string, token: string): boolean {
   if (!/^[a-f0-9]{64}$/.test(stored)) return false;
-  return timingSafeEqual(Buffer.from(stored, "hex"), digest(token));
+  return timingSafeEqual(Buffer.from(stored, 'hex'), digest(token));
 }
 
 @Injectable()
@@ -31,7 +31,7 @@ export class SessionTokensService {
     @Inject(AUTH_SETTINGS) private readonly settings: AuthSettings,
   ) {}
 
-  async start(user: Account, db: Pick<Tx, "refreshToken"> = this.prisma) {
+  async start(user: Account, db: Pick<Tx, 'refreshToken'> = this.prisma) {
     const id = randomUUID();
     const exp = Math.floor(Date.now() / 1000) + this.settings.refreshExpiresIn;
     const issued = await this.issue(user, id, id, exp);
@@ -41,7 +41,7 @@ export class SessionTokensService {
 
   async rotate(token: string) {
     const claims = await this.verifyRefresh(token);
-    if (!claims) throw new UnauthorizedException("Renovación no válida.");
+    if (!claims) throw new UnauthorizedException('Renovación no válida.');
 
     const response = await this.prisma.$transaction(
       async (tx) => {
@@ -64,13 +64,14 @@ export class SessionTokensService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
 
-    if (!response) throw new UnauthorizedException("Renovación no válida.");
+    if (!response) throw new UnauthorizedException('Renovación no válida.');
     return response;
   }
 
   async logout(token: string) {
     const claims = await this.verifyRefresh(token);
-    if (!claims) throw new UnauthorizedException("Credencial de sesión no válida.");
+    if (!claims)
+      throw new UnauthorizedException('Credencial de sesión no válida.');
 
     const ok = await this.prisma.$transaction(
       async (tx) => {
@@ -82,16 +83,18 @@ export class SessionTokensService {
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
 
-    if (!ok) throw new UnauthorizedException("Credencial de sesión no válida.");
+    if (!ok) throw new UnauthorizedException('Credencial de sesión no válida.');
     return { ok: true } as const;
   }
 
-  private async verifyRefresh(token: string): Promise<RefreshClaims | undefined> {
+  private async verifyRefresh(
+    token: string,
+  ): Promise<RefreshClaims | undefined> {
     try {
       return refreshClaims(
         await this.refreshJwt.verifyAsync(token, {
           secret: this.settings.refreshSecret,
-          algorithms: ["HS256"],
+          algorithms: ['HS256'],
           issuer: this.settings.issuer,
           audience: this.settings.refreshAudience,
           ignoreExpiration: false,
@@ -136,16 +139,21 @@ export class SessionTokensService {
     });
   }
 
-  private async issue(user: Account, id: string, familyId: string, exp: number) {
+  private async issue(
+    user: Account,
+    id: string,
+    familyId: string,
+    exp: number,
+  ) {
     const now = Math.floor(Date.now() / 1000);
-    if (exp <= now) throw new UnauthorizedException("Renovación no válida.");
+    if (exp <= now) throw new UnauthorizedException('Renovación no válida.');
 
     const accessToken = await this.jwt.signAsync(
       {
         sub: user.id,
         email: user.email,
         role: user.role,
-        kind: "access",
+        kind: 'access',
       },
       { jwtid: randomUUID() },
     );
@@ -154,13 +162,13 @@ export class SessionTokensService {
     const refreshToken = await this.refreshJwt.signAsync(
       {
         sub: user.id,
-        kind: "refresh",
+        kind: 'refresh',
         fid: familyId,
         exp,
       },
       {
         secret: this.settings.refreshSecret,
-        algorithm: "HS256",
+        algorithm: 'HS256',
         issuer: this.settings.issuer,
         audience: this.settings.refreshAudience,
         jwtid: id,
@@ -172,13 +180,13 @@ export class SessionTokensService {
         id,
         familyId,
         userId: user.id,
-        tokenHash: digest(refreshToken).toString("hex"),
+        tokenHash: digest(refreshToken).toString('hex'),
         expiresAt: new Date(exp * 1000),
       },
       response: {
         access_token: accessToken,
         refresh_token: refreshToken,
-        token_type: "Bearer" as const,
+        token_type: 'Bearer' as const,
         expires_in: this.settings.expiresIn,
         refresh_expires_in: exp - now,
       },

@@ -4,7 +4,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SignupDto } from '../auth/dto/signup.dto.js';
 import { PasswordService } from './password.service.js';
 
-const publicUserSelect = { id: true, email: true, name: true, role: true } as const;
+const publicUserSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+} as const;
 @Injectable()
 export class UsersService {
   constructor(
@@ -12,7 +17,10 @@ export class UsersService {
     private readonly passwords: PasswordService,
   ) {}
 
-  async create(dto: SignupDto, db: Pick<Prisma.TransactionClient, "user"> = this.prisma) {
+  async create(
+    dto: SignupDto,
+    db: Pick<Prisma.TransactionClient, 'user'> = this.prisma,
+  ) {
     const passwordHash = await this.passwords.hash(dto.password);
     try {
       return await db.user.create({

@@ -1,17 +1,20 @@
-export type UserRole = "USER" | "ADMIN";
+export type Role = "USER" | "ADMIN";
 
 export interface AuthUser {
   sub: string;
   email: string;
   name: string | null;
-  role: UserRole;
+  role: Role;
 }
 
 export interface TokenResponse {
   access_token: string;
-  refresh_token: string;
   token_type: "Bearer";
   expires_in: number;
+}
+
+export interface TokenPair extends TokenResponse {
+  refresh_token: string;
   refresh_expires_in: number;
 }
 
@@ -24,25 +27,40 @@ export function parseToken(value: unknown): TokenResponse {
     !isRecord(value) ||
     typeof value.access_token !== "string" ||
     value.access_token.length === 0 ||
-    typeof value.refresh_token !== "string" ||
-    value.refresh_token.length === 0 ||
     value.token_type !== "Bearer" ||
     typeof value.expires_in !== "number" ||
     !Number.isSafeInteger(value.expires_in) ||
     value.expires_in < 60 ||
-    value.expires_in > 3600 ||
-    typeof value.refresh_expires_in !== "number" ||
-    !Number.isSafeInteger(value.refresh_expires_in) ||
-    value.refresh_expires_in < 3600 ||
-    value.refresh_expires_in > 31_536_000
+    value.expires_in > 3600
   ) {
     throw new Error("La API devolvió una respuesta de acceso incompatible.");
   }
   return {
     access_token: value.access_token,
-    refresh_token: value.refresh_token,
     token_type: "Bearer",
     expires_in: value.expires_in,
+  };
+}
+
+export function parseTokenPair(value: unknown): TokenPair {
+  const access = parseToken(value);
+  if (
+    !isRecord(value) ||
+    typeof value.refresh_token !== "string" ||
+    value.refresh_token.length > 2048 ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(
+      value.refresh_token,
+    ) ||
+    typeof value.refresh_expires_in !== "number" ||
+    !Number.isSafeInteger(value.refresh_expires_in) ||
+    value.refresh_expires_in < 1 ||
+    value.refresh_expires_in > 2_592_000
+  ) {
+    throw new Error("La API devolvió un par de tokens incompatible.");
+  }
+  return {
+    ...access,
+    refresh_token: value.refresh_token,
     refresh_expires_in: value.refresh_expires_in,
   };
 }
