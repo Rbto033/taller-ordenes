@@ -5,7 +5,7 @@ import pg from 'pg';
 
 const { Client } = pg;
 const local = new Set(['localhost', '127.0.0.1', '[::1]']);
-const base = new URL(process.env.TASKBOARD_API_URL ?? 'http://localhost:3000');
+const base = new URL(process.env.TALLER_API_URL ?? 'http://localhost:3000');
 assert.ok(local.has(base.hostname) && base.protocol === 'http:');
 assert.equal(base.href, base.origin + '/');
 

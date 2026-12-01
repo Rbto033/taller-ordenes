@@ -58,8 +58,8 @@ export function readAuthSettings(
       60,
       3600,
     ),
-    issuer: 'taskboard-api',
-    audience: 'taskboard-web',
+    issuer: 'taller-ordenes-api',
+    audience: 'taller-ordenes-web',
     refreshSecret,
     refreshExpiresIn: readSeconds(
       env.JWT_REFRESH_EXPIRES_IN ?? '1209600',
@@ -67,6 +67,6 @@ export function readAuthSettings(
       60,
       2592000,
     ),
-    refreshAudience: 'taskboard-session',
+    refreshAudience: 'taller-ordenes-session',
   };
 }
