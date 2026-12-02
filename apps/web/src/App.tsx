@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api.ts";
@@ -23,10 +23,22 @@ import {
   workOrderFormFields,
 } from "./work-orders/work-order-contract.ts";
 import type {
+  Priority,
   WorkOrder,
   WorkOrderFormFields,
+  WorkOrderStatus,
   WorkOrderWrite,
 } from "./work-orders/work-order-contract.ts";
+import {
+  filterOrders,
+  isDueSoon,
+  isOverdue,
+  nextStatus,
+  NO_FILTERS,
+  sortOrders,
+  summarize,
+} from "./work-orders/work-order-view.ts";
+import type { OrderFilters } from "./work-orders/work-order-view.ts";
 
 type Operation =
   | { kind: "create"; input: WorkOrderWrite }
@@ -67,8 +79,25 @@ export default function App({ session }: { session: Session }) {
   const [inputError, setInputError] = useState("");
   const [notice, setNotice] = useState("");
   const writing = useRef(false);
+  const [filters, setFilters] = useState<OrderFilters>(NO_FILTERS);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const titleInput = () => document.getElementById("wo-title")?.focus();
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  async function copyPlate(plate: string) {
+    try {
+      await navigator.clipboard.writeText(plate);
+      setNotice(`Patente ${plate} copiada.`);
+    } catch {
+      setInputError("No se pudo copiar la patente.");
+    }
+  }
 
   const identity = useQuery({
     queryKey: ["me", owner, session.id],
@@ -181,6 +210,12 @@ export default function App({ session }: { session: Session }) {
       ? undefined
       : orders.data;
 
+  const shownOrders = visibleOrders
+    ? sortOrders(filterOrders(visibleOrders, filters))
+    : undefined;
+  const summary = visibleOrders ? summarize(visibleOrders) : undefined;
+  const shownCost = shownOrders ? summarize(shownOrders).totalCost : 0;
+
   return (
     <>
       <section className="panel toolbar" aria-label="Cuenta">
@@ -264,6 +299,122 @@ export default function App({ session }: { session: Session }) {
           {view === "admin" && (
             <p className="muted">Vista administrativa de solo lectura.</p>
           )}
+
+          {summary && visibleOrders && visibleOrders.length > 0 && (
+            <>
+              <dl className="summary" aria-label="Resumen de la página">
+                {(Object.keys(STATUS_LABEL) as WorkOrderStatus[]).map(
+                  (status) => (
+                    <div key={status}>
+                      <dt>{STATUS_LABEL[status]}</dt>
+                      <dd>{summary.byStatus[status]}</dd>
+                    </div>
+                  ),
+                )}
+                <div className={summary.overdue > 0 ? "alert" : undefined}>
+                  <dt>Vencidas</dt>
+                  <dd>{summary.overdue}</dd>
+                </div>
+                <div>
+                  <dt>Costo visible</dt>
+                  <dd>${shownCost.toLocaleString("es-CL")}</dd>
+                </div>
+              </dl>
+
+              <form
+                className="filters"
+                role="search"
+                aria-label="Filtros de órdenes"
+                onSubmit={(event) => event.preventDefault()}
+              >
+                <label>
+                  Buscar patente o título
+                  <input
+                    type="search"
+                    value={filters.search}
+                    onChange={(event) =>
+                      setFilters({ ...filters, search: event.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Estado
+                  <select
+                    value={filters.status}
+                    onChange={(event) =>
+                      setFilters({
+                        ...filters,
+                        status: event.target.value as WorkOrderStatus | "ALL",
+                      })
+                    }
+                  >
+                    <option value="ALL">Todos</option>
+                    {(Object.keys(STATUS_LABEL) as WorkOrderStatus[]).map(
+                      (status) => (
+                        <option key={status} value={status}>
+                          {STATUS_LABEL[status]}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label>
+                  Prioridad
+                  <select
+                    value={filters.priority}
+                    onChange={(event) =>
+                      setFilters({
+                        ...filters,
+                        priority: event.target.value as Priority | "ALL",
+                      })
+                    }
+                  >
+                    <option value="ALL">Todas</option>
+                    {(Object.keys(PRIORITY_LABEL) as Priority[]).map(
+                      (priority) => (
+                        <option key={priority} value={priority}>
+                          {PRIORITY_LABEL[priority]}
+                        </option>
+                      ),
+                    )}
+                  </select>
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={filters.onlyOverdue}
+                    onChange={(event) =>
+                      setFilters({
+                        ...filters,
+                        onlyOverdue: event.target.checked,
+                      })
+                    }
+                  />
+                  Solo vencidas
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={filters.hideDelivered}
+                    onChange={(event) =>
+                      setFilters({
+                        ...filters,
+                        hideDelivered: event.target.checked,
+                      })
+                    }
+                  />
+                  Ocultar entregadas
+                </label>
+                <button type="button" onClick={() => setFilters(NO_FILTERS)}>
+                  Limpiar filtros
+                </button>
+              </form>
+              <p className="muted">
+                Los filtros y el resumen se aplican a la página cargada.
+              </p>
+            </>
+          )}
+
           {orders.isFetching && (
             <p role="status">
               {orders.isPending
@@ -285,51 +436,178 @@ export default function App({ session }: { session: Session }) {
                 : "Todavía no hay órdenes."}
             </p>
           )}
-          {visibleOrders && visibleOrders.length > 0 && (
+          {shownOrders &&
+            visibleOrders &&
+            visibleOrders.length > 0 &&
+            shownOrders.length === 0 && (
+              <p>Ninguna orden coincide con los filtros.</p>
+            )}
+          {shownOrders && shownOrders.length > 0 && (
             <ul className="task-list">
-              {visibleOrders.map((order) => (
-                <li className="task-item" key={order.id}>
-                  <h3>{order.title}</h3>
-                  {order.description && (
-                    <p className="description">{order.description}</p>
-                  )}
-                  <p className="muted">
-                    Patente: {order.vehiclePlate} · Costo: $
-                    {order.estimatedCost.toLocaleString("es-CL")} ·{" "}
-                    {PRIORITY_LABEL[order.priority]} ·{" "}
-                    {STATUS_LABEL[order.status]} ·{" "}
-                    {formatDueDate(order.dueDate)}
-                  </p>
-                  {view === "admin" && (
-                    <p className="muted">Propietario: {order.ownerId}</p>
-                  )}
-                  {view === "mine" && order.ownerId === owner && (
-                    <div className="actions">
+              {shownOrders.map((order) => {
+                const next = nextStatus(order.status);
+                const overdue = isOverdue(order);
+                const soon = isDueSoon(order);
+                const isEditing = editing?.id === order.id;
+                const open = openId === order.id;
+                const panelId = `order-${order.id}`;
+                const rowClass = [
+                  "task-item",
+                  overdue ? "overdue" : "",
+                  soon ? "soon" : "",
+                  isEditing ? "editing" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ");
+                return (
+                  <li className={rowClass} key={order.id}>
+                    <h3 className="row-title">
                       <button
                         type="button"
-                        disabled={busy}
-                        aria-label={`Editar ${order.title}`}
-                        onClick={() => edit(order)}
+                        className="row-head"
+                        aria-expanded={open}
+                        aria-controls={panelId}
+                        onClick={() => setOpenId(open ? null : order.id)}
                       >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={busy}
-                        aria-label={`Eliminar ${order.title}`}
-                        onClick={() => {
-                          if (window.confirm(`¿Eliminar «${order.title}»?`)) {
-                            void write({ kind: "delete", id: order.id });
+                        <span className="row-name">
+                          {order.title}
+                          {isEditing && (
+                            <span className="badge editing-badge">
+                              Editando
+                            </span>
+                          )}
+                        </span>
+                        <span className="row-plate">{order.vehiclePlate}</span>
+                        <span className="badge">
+                          {STATUS_LABEL[order.status]}
+                        </span>
+                        <span
+                          className={
+                            overdue
+                              ? "row-due overdue-text"
+                              : soon
+                                ? "row-due soon-text"
+                                : "row-due"
                           }
-                        }}
-                      >
-                        Eliminar
+                        >
+                          {overdue
+                            ? "Vencida"
+                            : soon
+                              ? "Vence pronto"
+                              : formatDueDate(order.dueDate)}
+                        </span>
+                        <span className="chevron" aria-hidden="true">
+                          {open ? "▴" : "▾"}
+                        </span>
                       </button>
-                    </div>
-                  )}
-                </li>
-              ))}
+                    </h3>
+
+                    {open && (
+                      <div className="detail" id={panelId}>
+                        <dl className="detail-grid">
+                          <div>
+                            <dt>Patente</dt>
+                            <dd>
+                              {order.vehiclePlate}
+                              <button
+                                type="button"
+                                className="copy"
+                                aria-label={`Copiar patente ${order.vehiclePlate}`}
+                                onClick={() =>
+                                  void copyPlate(order.vehiclePlate)
+                                }
+                              >
+                                Copiar
+                              </button>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Costo estimado</dt>
+                            <dd>
+                              ${order.estimatedCost.toLocaleString("es-CL")}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Prioridad</dt>
+                            <dd>{PRIORITY_LABEL[order.priority]}</dd>
+                          </div>
+                          <div>
+                            <dt>Fecha límite</dt>
+                            <dd>
+                              {formatDueDate(order.dueDate)}
+                              {overdue && " (vencida)"}
+                              {soon && " (vence pronto)"}
+                            </dd>
+                          </div>
+                          {order.description && (
+                            <div className="wide">
+                              <dt>Descripción</dt>
+                              <dd className="description">
+                                {order.description}
+                              </dd>
+                            </div>
+                          )}
+                          {view === "admin" && (
+                            <div className="wide">
+                              <dt>Propietario</dt>
+                              <dd title={order.ownerId}>
+                                {order.ownerId === owner
+                                  ? `Tú (${identity.data.email})`
+                                  : `usuario ${order.ownerId.slice(0, 8)}`}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+
+                        {view === "mine" && order.ownerId === owner && (
+                          <div className="actions">
+                            {next && (
+                              <button
+                                type="button"
+                                className="primary"
+                                disabled={busy}
+                                aria-label={`Avanzar ${order.title} a ${STATUS_LABEL[next]}`}
+                                onClick={() =>
+                                  void write({
+                                    kind: "update",
+                                    id: order.id,
+                                    input: { status: next },
+                                  })
+                                }
+                              >
+                                Avanzar a {STATUS_LABEL[next]}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-label={`Editar ${order.title}`}
+                              onClick={() => edit(order)}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              className="danger"
+                              disabled={busy}
+                              aria-label={`Eliminar ${order.title}`}
+                              onClick={() => {
+                                if (
+                                  window.confirm(`¿Eliminar «${order.title}»?`)
+                                ) {
+                                  void write({ kind: "delete", id: order.id });
+                                }
+                              }}
+                            >
+                              Eliminar
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
