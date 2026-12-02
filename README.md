@@ -242,7 +242,7 @@ Espera `200` antes del vencimiento y dos `401` (access y refresh) después.
 
 ## Relación de evidencias C1 a C8
 
-Commit evaluado: reemplaza `<commit>` por `git rev-parse HEAD`. Usa cuentas
+Commit evaluado: `4476241`. Usa cuentas
 `@example.test`, oculta tokens, contraseñas y hashes en capturas y no adjuntes `.env`.
 Cada fila corresponde a una comprobación de la demostración.
 
@@ -255,7 +255,7 @@ Cada fila corresponde a una comprobación de la demostración.
 | C5  | Renovación automática           | Con `JWT_EXPIRES_IN=60`, esperar 61 s y pulsar **Actualizar**; revisar Network.                                                                            | `web/src/api.ts`, `tests/session-refresh.test.mjs`                                       | Dos lecturas 401, un `POST /auth/refresh` 200 y dos lecturas repetidas 200.                                                    |
 | C6  | Cierre y errores                | Revocar el refresh desde Swagger y pulsar **Renovar sesión**; **Cerrar sesión** con la API disponible y con la API detenida.                               | `web/src/auth/SessionRoot.tsx`, `web/src/api.ts` (`renewAccess`, `signOut`)              | Refresh 401 y vuelta al acceso con aviso; cierre confirmado vs. cierre local sin confirmación del servidor.                    |
 | C7  | Tablero y controles             | Con 21 o más órdenes, avanzar y retroceder (`skip=20&take=20`); recorrer con Tab a 360 px.                                                                 | `web/src/App.tsx`, `web/src/index.css`                                                   | Paginación sin total, página vacía tratada, foco visible y controles operables con teclado.                                    |
-| C8  | Pruebas, formato, lint y builds | Comandos de «Pruebas y controles de calidad» en el commit `<commit>`.                                                                                      | `apps/api/checks/*`, `apps/web/tests/*`                                                  | Todo en verde; 5 pruebas de configuración y 18 web.                                                                            |
+| C8  | Pruebas, formato, lint y builds | Comandos de «Pruebas y controles de calidad» en el commit `4476241`.                                                                                      | `apps/api/checks/*`, `apps/web/tests/*`                                                  | Todo en verde; 5 pruebas de configuración y 18 web.                                                                            |
 
 ## Equipo
 
