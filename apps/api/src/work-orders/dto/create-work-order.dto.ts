@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { Priority, WorkOrderStatus } from '../../generated/prisma/client.js';
 
@@ -58,7 +59,7 @@ export class CreateWorkOrderDto {
     enum: Priority,
     default: Priority.MEDIUM,
   })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(Priority)
   priority?: Priority;
 
@@ -66,7 +67,7 @@ export class CreateWorkOrderDto {
     enum: WorkOrderStatus,
     default: WorkOrderStatus.RECEIVED,
   })
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(WorkOrderStatus)
   status?: WorkOrderStatus;
 
